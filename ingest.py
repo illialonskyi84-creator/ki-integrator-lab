@@ -42,4 +42,4 @@ points = [
 ]
 
 client.upsert(collection_name=COLLECTION, points=points)
-print(f"Загружено в Qdrant: {len(points)} чанков")
+print(f"In Qdrant gespeichert: {len(points)} Chunks")

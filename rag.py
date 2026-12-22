@@ -1,4 +1,3 @@
-import httpx
 import os
 import httpx
 from search import COLLECTION, client, model
@@ -23,14 +22,14 @@ def ask_rag(question: str) -> dict:
     if not docs:
         return {
             "matched_norms": [],
-            "answer": "В локальной базе норм нет релевантных данных по этому вопросу.",
+            "answer": "Keine relevanten Rechtsnormen in der lokalen Wissensdatenbank gefunden.",
         }
 
     context = "\n".join(f"- {d['law']}: {d['text']}" for d in docs)
     prompt = (
-        "Ты ассистент для работы с немецкими ведомствами. "
-        "Отвечай кратко, строго на основе контекста ниже, с указанием параграфа.\n\n"
-        f"Контекст:\n{context}\n\nВопрос: {question}"
+        "Du bist ein Assistent für deutsche Verwaltungsprozesse. "
+        "Antworte kurz, sachlich und ausschließlich auf Basis des folgenden Kontexts mit Angabe des Paragrafen.\n\n"
+        f"Kontext:\n{context}\n\nFrage: {question}"
     )
     response = httpx.post(
         OLLAMA_URL,
@@ -49,4 +48,4 @@ def ask_rag(question: str) -> dict:
 
 
 if __name__ == "__main__":
-    print(ask_rag("Обязаны ли в госучреждении пригласить на собеседование с инвалидностью?"))
+    print(ask_rag("Muss ein öffentlicher Arbeitgeber schwerbehinderte Bewerber zum Vorstellungsgespräch einladen?"))

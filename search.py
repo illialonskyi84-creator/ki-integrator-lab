@@ -28,8 +28,8 @@ def search_norms(question: str, topic: str | None = None, limit: int = 2):
 
 
 if __name__ == "__main__":
-    print("--- Поиск по смыслу (русский вопрос -> немецкий закон) ---")
-    search_norms("Обязаны ли в госучреждении пригласить на собеседование с инвалидностью?")
+    print("--- Semantische Suche (Bewerbung / Schwerbehinderung) ---")
+    search_norms("Muss ein öffentlicher Arbeitgeber schwerbehinderte Bewerber zum Vorstellungsgespräch einladen?")
 
-    print("\n--- Поиск с фильтром topic='Fristen' ---")
-    search_norms("письмо по почте", topic="Fristen")
+    print("\n--- Semantische Suche mit Metadatenfilter topic='Fristen' ---")
+    search_norms("Zustellung per Post", topic="Fristen")

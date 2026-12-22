@@ -40,7 +40,7 @@ def test_analyze_with_mocked_rag(monkeypatch):
     fake_rag = SimpleNamespace(
         ask_rag=lambda q: {
             "matched_norms": ["§ 165 Satz 3 SGB IX"],
-            "answer": "Тестовый ответ по § 165 Satz 3 SGB IX.",
+            "answer": "Testantwort gemäß § 165 Satz 3 SGB IX.",
         }
     )
     monkeypatch.setitem(sys.modules, "rag", fake_rag)

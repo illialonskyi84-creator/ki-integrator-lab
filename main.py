@@ -22,12 +22,12 @@ def verify_api_key(x_api_key: str | None = Header(default=None)):
 
 
 class IncomingDocument(BaseModel):
-    sender: str = Field(..., min_length=1, description="Отправитель (Behörde / Fachabteilung)")
+    sender: str = Field(..., min_length=1, description="Absender (Behörde / Fachabteilung)")
     subject: str = Field(..., min_length=1, max_length=200)
-    text: str = Field(..., min_length=1, description="Текст документа")
+    text: str = Field(..., min_length=1, description="Dokumententext")
     received_at: date
-    aktenzeichen: str | None = Field(default=None, description="Регистрационный номер дела (Az.)")
-    dms_object_id: str | None = Field(default=None, description="ID документа в DMS (enaio)")
+    aktenzeichen: str | None = Field(default=None, description="Aktenzeichen (Az.)")
+    dms_object_id: str | None = Field(default=None, description="Objekt-ID im DMS (enaio)")
 
 class AnalysisResponse(BaseModel):
     sender: str
@@ -75,7 +75,7 @@ def extract_deadlines(text: str) -> list[str]:
 
 @app.get("/")
 def read_root():
-    return {"status": "ok", "message": "Сервер работает"}
+    return {"status": "ok", "message": "Service läuft"}
 
 
 @app.post("/webhook")
