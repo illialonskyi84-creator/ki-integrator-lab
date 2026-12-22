@@ -1,0 +1,49 @@
+# KI-Integrator Lab — Lokaler RAG-Microservice für Behördenpost
+
+Prototyp eines lokal betriebenen REST-Service (FastAPI, Qdrant, Ollama) zur Vorprüfung eingehender Dokumente im öffentlichen Dienst. Der Service erkennt Fristen, bewertet die Dringlichkeit und ordnet passende Rechtsnormen per lokalem RAG zu — ohne Datenabfluss in externe Clouds.
+
+## Architektur & DMS-Integration (z. B. enaio)
+
+```text
+[DMS enaio / RPA]
+       │  POST /analyze (Header: X-API-Key, Body: dms_object_id + Text)
+       ▼
+[FastAPI Service] ──► Fristenerkennung (Regex) + Validierung (Pydantic)
+       │
+       ├──► [Qdrant (Docker)]  Semantische Normsuche (fastembed, 384d)
+       └──► [Ollama (lokal)]   Antwortgenerierung (gemma3:12b)
+       │
+       ▼
+[JSON-Antwort] → Wiedervorlage & Entwurf im DMS (Human-in-the-Loop)
+```
+
+## Endpunkte
+
+| Methode | Pfad | Zweck | Schutz |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/health` | Statusprüfung von Qdrant und Ollama (`ok` / `degraded`) | offen (Monitoring) |
+| `POST` | `/analyze` | Fristen, Normsuche und RAG-Antwort (inkl. `dms_object_id`) | `X-API-Key` (`401`) |
+| `POST` | `/webhook` | Einfache Fristen- und Dringlichkeitsprüfung ohne LLM | offen (Demo) |
+
+## Datenschutz & Betriebskonzept (DSGVO)
+
+- **100 % lokale Verarbeitung:** Embeddings (`paraphrase-multilingual-MiniLM-L12-v2`), Vektordatenbank (`Qdrant`) und LLM (`Ollama`) laufen lokal. Es werden keine personenbezogenen Daten an Cloud-APIs übertragen.
+- **Datensparsame Protokollierung (Art. 5 DSGVO):** Logs enthalten nur technische Metadaten (Absender, Dringlichkeit, Anzahl gefundener Normen, Laufzeit, Fehlerstatus) — niemals den Dokumententext.
+- **Halluzinationsschutz:** Liefert die Vektorsuche keine Norm oberhalb des Schwellenwerts (`score_threshold = 0.45`), wird das LLM nicht aufgerufen.
+- **Fehlertoleranz & Human-in-the-Loop:** Bei Ausfall von Qdrant oder Ollama antwortet `/analyze` sauber mit `503 Service Unavailable`. Der Service trifft keine Verwaltungsentscheidungen, sondern unterstützt die Sachbearbeitung.
+
+## Lokal starten & testen
+
+```powershell
+# 1. Vektordatenbank starten und Beispielnormen laden
+docker compose up -d qdrant
+.\.venv\Scripts\python ingest.py
+
+# 2. API lokal starten (Swagger unter http://127.0.0.1:8000/docs)
+.\.venv\Scripts\uvicorn main:app --reload
+
+# 3. Automatisierte Tests ausführen (ohne laufendes Ollama/Qdrant)
+.\.venv\Scripts\pytest
+```
+
+Standard-API-Key für lokale Tests: `dev-secret-key` (konfigurierbar über die Umgebungsvariable `API_KEY`).
