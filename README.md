@@ -25,6 +25,7 @@ Prototyp eines lokal betriebenen REST-Service (FastAPI, Qdrant, Ollama) zur Vorp
 | `GET` | `/health` | Statusprüfung von Qdrant und Ollama (`ok` / `degraded`) | offen (Monitoring) |
 | `POST` | `/analyze` | KI-Triage (Dringlichkeit & Fristen), Normsuche und RAG-Antwort für JSON-Text (inkl. `dms_object_id`) | `X-API-Key` (`401`) |
 | `POST` | `/analyze-pdf` | Direkter PDF-Upload (Textschicht via PyMuPDF + lokaler Vision-OCR-Fallback über `gemma3:12b` für Scans) | `X-API-Key` (`401`) |
+| `POST` | `/knowledge/ingest-pdf` | PDF-Dienstanweisungen automatisch chunken (inkl. Dateiname & Seitenzahl) und idempotent in Qdrant indexieren | `X-API-Key` (`401`) |
 | `POST` | `/webhook` | Regelbasierte Fristen- und Dringlichkeitsprüfung ohne LLM (Vergleich/Demo) | offen (Demo) |
 
 ## Datenschutz & Betriebskonzept (DSGVO)
@@ -56,5 +57,4 @@ Standard-API-Key für lokale Tests: `dev-secret-key` (konfigurierbar über die U
 ## Ausblick (nächste Ausbaustufen für den Produktivbetrieb)
 
 - **Asynchrone Verarbeitung:** Job-Queue für hohe Posteingangslasten (z. B. morgendliche Stapelverarbeitung).
-- **Wissensbasis-Pflege:** Automatisches Chunking realer Dienstanweisungen inkl. Quellen- und Seitenangabe.
 - **Kontinuierliche Evaluierung:** Ausbau von `eval_triage.py` auf 30–50 reale Testfälle zur Qualitätssicherung bei Modell- oder Prompt-Updates.

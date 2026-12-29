@@ -41,6 +41,13 @@ class AnalysisResponse(BaseModel):
     answer: str
 
 
+class IngestResponse(BaseModel):
+    source: str
+    topic: str
+    pages_processed: int
+    chunks_indexed: int
+
+
 def _run_analysis(
     *,
     sender: str,
@@ -126,6 +133,32 @@ async def analyze_pdf_document(
         extraction_method=extraction_method,
         route_label="POST /analyze-pdf",
     )
+
+
+@app.post("/knowledge/ingest-pdf", response_model=IngestResponse, dependencies=[Depends(verify_api_key)])
+async def ingest_knowledge_pdf(
+    file: UploadFile = File(...),
+    topic: str = Form(default="Allgemein", min_length=1, max_length=100),
+):
+    start = time.perf_counter()
+    pdf_bytes = await file.read()
+    source_name = file.filename or "unbekannt.pdf"
+
+    try:
+        from knowledge_ingest import index_knowledge_pdf
+        result = index_knowledge_pdf(pdf_bytes, source_name=source_name, topic=topic)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error("POST /knowledge/ingest-pdf failed | source=%s | error=%s", source_name, exc)
+        raise HTTPException(status_code=503, detail=f"Knowledge indexing unavailable: {exc}")
+
+    duration_ms = int((time.perf_counter() - start) * 1000)
+    logger.info(
+        "POST /knowledge/ingest-pdf ok | source=%s | topic=%s | chunks=%d | duration_ms=%d",
+        source_name, topic, result["chunks_indexed"], duration_ms,
+    )
+    return IngestResponse(**result)
 
 
 def extract_deadlines(text: str) -> list[str]:

@@ -198,3 +198,61 @@ def test_extract_text_from_scanned_pdf_triggers_ocr(monkeypatch):
     text, method = pdf_utils.extract_text_from_pdf(scan_bytes)
     assert method == "ocr_vision"
     assert "14 Tagen" in text
+
+
+def test_chunk_text_overlap():
+    from knowledge_ingest import chunk_text
+
+    text = " ".join([f"Satz Nummer {i} über Verwaltungsprozesse." for i in range(40)])
+    chunks = chunk_text(text, chunk_size=200, overlap=40)
+    assert len(chunks) > 3
+    assert all(len(c) <= 200 for c in chunks)
+
+
+def test_extract_pdf_chunks_preserves_page_and_source():
+    import pymupdf
+    from knowledge_ingest import extract_pdf_chunks
+
+    doc = pymupdf.open()
+    p1 = doc.new_page()
+    p1.insert_text((72, 72), "Erste Seite: Dienstanweisung zur Fristenkontrolle.")
+    p2 = doc.new_page()
+    p2.insert_text((72, 72), "Zweite Seite: Regelungen zur Wiedervorlage im DMS enaio.")
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    chunks, pages = extract_pdf_chunks(pdf_bytes, source_name="Dienstanweisung.pdf", topic="Fristen")
+    assert pages == 2
+    assert len(chunks) == 2
+    assert chunks[0]["law"] == "Dienstanweisung.pdf, S. 1"
+    assert chunks[1]["law"] == "Dienstanweisung.pdf, S. 2"
+    # Deterministic IDs for idempotent re-ingestion
+    chunks_again, _ = extract_pdf_chunks(pdf_bytes, source_name="Dienstanweisung.pdf", topic="Fristen")
+    assert [c["id"] for c in chunks] == [c["id"] for c in chunks_again]
+
+
+def test_knowledge_ingest_pdf_endpoint(monkeypatch):
+    fake_ingest = SimpleNamespace(
+        index_knowledge_pdf=lambda pdf_bytes, source_name, topic: {
+            "source": source_name,
+            "topic": topic,
+            "pages_processed": 2,
+            "chunks_indexed": 5,
+        }
+    )
+    monkeypatch.setitem(sys.modules, "knowledge_ingest", fake_ingest)
+
+    pdf_bytes = _make_text_pdf("Test-Dienstanweisung für die Wissensdatenbank.")
+    response = client.post(
+        "/knowledge/ingest-pdf",
+        headers={"X-API-Key": "dev-secret-key"},
+        files={"file": ("richtlinie.pdf", pdf_bytes, "application/pdf")},
+        data={"topic": "Sozialrecht"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "source": "richtlinie.pdf",
+        "topic": "Sozialrecht",
+        "pages_processed": 2,
+        "chunks_indexed": 5,
+    }
