@@ -34,6 +34,7 @@ class AnalysisResponse(BaseModel):
     aktenzeichen: str | None
     dms_object_id: str | None = None
     urgent: bool
+    urgency_reason: str
     deadlines: list[str]
     matched_norms: list[str]
     answer: str
@@ -42,28 +43,30 @@ class AnalysisResponse(BaseModel):
 @app.post("/analyze", response_model=AnalysisResponse, dependencies=[Depends(verify_api_key)])
 def analyze_document(doc: IncomingDocument):
     start = time.perf_counter()
-    deadlines = extract_deadlines(doc.text)
-    is_urgent = bool(deadlines) or "frist" in doc.text.lower() or "unterlagen" in doc.text.lower()
 
     try:
+        from triage import triage_document
         from rag import ask_rag
+
+        triage = triage_document(doc.subject, doc.text, doc.received_at.isoformat())
         rag_result = ask_rag(f"{doc.subject}. {doc.text}")
     except Exception as exc:
         logger.error("POST /analyze failed | sender=%s | error=%s", doc.sender, exc)
-        raise HTTPException(status_code=503, detail=f"RAG service unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=f"AI service unavailable: {exc}")
 
     duration_ms = int((time.perf_counter() - start) * 1000)
     logger.info(
         "POST /analyze ok | sender=%s | urgent=%s | norms=%d | duration_ms=%d",
-        doc.sender, is_urgent, len(rag_result["matched_norms"]), duration_ms,
+        doc.sender, triage.urgent, len(rag_result["matched_norms"]), duration_ms,
     )
 
     return AnalysisResponse(
         sender=doc.sender,
         aktenzeichen=doc.aktenzeichen,
         dms_object_id=doc.dms_object_id,
-        urgent=is_urgent,
-        deadlines=deadlines,
+        urgent=triage.urgent,
+        urgency_reason=triage.urgency_reason.strip(),
+        deadlines=triage.deadlines,
         matched_norms=rag_result["matched_norms"],
         answer=rag_result["answer"].strip(),
     )

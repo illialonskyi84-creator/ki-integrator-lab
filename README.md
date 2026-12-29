@@ -8,10 +8,11 @@ Prototyp eines lokal betriebenen REST-Service (FastAPI, Qdrant, Ollama) zur Vorp
 [DMS enaio / RPA]
        │  POST /analyze (Header: X-API-Key, Body: dms_object_id + Text)
        ▼
-[FastAPI Service] ──► Fristenerkennung (Regex) + Validierung (Pydantic)
+[FastAPI Service] ──► Validierung (Pydantic) + API-Key-Schutz
        │
+       ├──► [Ollama (lokal)]   KI-Triage mit Structured Output (urgent, Begründung, Fristen)
        ├──► [Qdrant (Docker)]  Semantische Normsuche (fastembed, 384d)
-       └──► [Ollama (lokal)]   Antwortgenerierung (gemma3:12b)
+       └──► [Ollama (lokal)]   Antwortgenerierung nur bei gefundenen Normen (gemma3:12b)
        │
        ▼
 [JSON-Antwort] → Wiedervorlage & Entwurf im DMS (Human-in-the-Loop)
@@ -22,8 +23,8 @@ Prototyp eines lokal betriebenen REST-Service (FastAPI, Qdrant, Ollama) zur Vorp
 | Methode | Pfad | Zweck | Schutz |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | Statusprüfung von Qdrant und Ollama (`ok` / `degraded`) | offen (Monitoring) |
-| `POST` | `/analyze` | Fristen, Normsuche und RAG-Antwort (inkl. `dms_object_id`) | `X-API-Key` (`401`) |
-| `POST` | `/webhook` | Einfache Fristen- und Dringlichkeitsprüfung ohne LLM | offen (Demo) |
+| `POST` | `/analyze` | KI-Triage (Dringlichkeit & Fristen), Normsuche und RAG-Antwort (inkl. `dms_object_id`) | `X-API-Key` (`401`) |
+| `POST` | `/webhook` | Regelbasierte Fristen- und Dringlichkeitsprüfung ohne LLM (Vergleich/Demo) | offen (Demo) |
 
 ## Datenschutz & Betriebskonzept (DSGVO)
 
@@ -44,6 +45,16 @@ docker compose up -d qdrant
 
 # 3. Automatisierte Tests ausführen (ohne laufendes Ollama/Qdrant)
 .\.venv\Scripts\pytest
+
+# 4. Live-Qualitätstest der KI-Triage (10 typische Behördenschreiben, erfordert Ollama)
+.\.venv\Scripts\python eval_triage.py
 ```
 
 Standard-API-Key für lokale Tests: `dev-secret-key` (konfigurierbar über die Umgebungsvariable `API_KEY`).
+
+## Ausblick (nächste Ausbaustufen für den Produktivbetrieb)
+
+- **Dokumenten-Ingest & OCR:** Direkte Verarbeitung von PDF-Dateien und Scans statt reinem Text.
+- **Asynchrone Verarbeitung:** Job-Queue für hohe Posteingangslasten (z. B. morgendliche Stapelverarbeitung).
+- **Wissensbasis-Pflege:** Automatisches Chunking realer Dienstanweisungen inkl. Quellen- und Seitenangabe.
+- **Kontinuierliche Evaluierung:** Ausbau von `eval_triage.py` auf 30–50 reale Testfälle zur Qualitätssicherung bei Modell- oder Prompt-Updates.

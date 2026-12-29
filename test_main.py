@@ -36,13 +36,21 @@ def test_webhook_invalid_payload():
     response = client.post("/webhook", json=payload)
     assert response.status_code == 422
 
-def test_analyze_with_mocked_rag(monkeypatch):
+def test_analyze_with_mocked_ai(monkeypatch):
+    fake_triage = SimpleNamespace(
+        triage_document=lambda subject, text, received_at: SimpleNamespace(
+            urgent=True,
+            urgency_reason="Konkrete Einreichungsfrist genannt.",
+            deadlines=["10.01.2027"],
+        )
+    )
     fake_rag = SimpleNamespace(
         ask_rag=lambda q: {
             "matched_norms": ["§ 165 Satz 3 SGB IX"],
             "answer": "Testantwort gemäß § 165 Satz 3 SGB IX.",
         }
     )
+    monkeypatch.setitem(sys.modules, "triage", fake_triage)
     monkeypatch.setitem(sys.modules, "rag", fake_rag)
 
     payload = {
@@ -57,10 +65,42 @@ def test_analyze_with_mocked_rag(monkeypatch):
     assert response.status_code == 200
     data = response.json()
     assert data["urgent"] is True
+    assert data["urgency_reason"] == "Konkrete Einreichungsfrist genannt."
     assert data["deadlines"] == ["10.01.2027"]
     assert data["dms_object_id"] == "ENAIO-2026-004812"
     assert data["matched_norms"] == ["§ 165 Satz 3 SGB IX"]
     assert "§ 165" in data["answer"]
+
+
+def test_analyze_implicit_deadline_no_norms(monkeypatch):
+    fake_triage = SimpleNamespace(
+        triage_document=lambda subject, text, received_at: SimpleNamespace(
+            urgent=True,
+            urgency_reason="Relative Frist von 14 Tagen mit drohendem Leistungsentzug.",
+            deadlines=["innerhalb von 14 Tagen"],
+        )
+    )
+    fake_rag = SimpleNamespace(
+        ask_rag=lambda q: {
+            "matched_norms": [],
+            "answer": "Keine relevanten Rechtsnormen in der lokalen Wissensdatenbank gefunden.",
+        }
+    )
+    monkeypatch.setitem(sys.modules, "triage", fake_triage)
+    monkeypatch.setitem(sys.modules, "rag", fake_rag)
+
+    payload = {
+        "sender": "Sozialamt Tübingen",
+        "subject": "Mitwirkung",
+        "text": "Bitte reichen Sie Nachweise innerhalb von 14 Tagen nach.",
+        "received_at": "2026-12-29",
+    }
+    response = client.post("/analyze", json=payload, headers={"X-API-Key": "dev-secret-key"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["urgent"] is True
+    assert data["deadlines"] == ["innerhalb von 14 Tagen"]
+    assert data["matched_norms"] == []
 
 
 def test_health_degraded(monkeypatch):
