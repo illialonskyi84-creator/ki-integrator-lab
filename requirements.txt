@@ -3,4 +3,6 @@ uvicorn
 httpx
 qdrant-client
 fastembed
+pymupdf
+python-multipart
 pytest

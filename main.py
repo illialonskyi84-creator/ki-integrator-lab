@@ -1,5 +1,5 @@
 from datetime import date
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 import re
 import os
@@ -33,6 +33,7 @@ class AnalysisResponse(BaseModel):
     sender: str
     aktenzeichen: str | None
     dms_object_id: str | None = None
+    extraction_method: str | None = None
     urgent: bool
     urgency_reason: str
     deadlines: list[str]
@@ -40,35 +41,90 @@ class AnalysisResponse(BaseModel):
     answer: str
 
 
-@app.post("/analyze", response_model=AnalysisResponse, dependencies=[Depends(verify_api_key)])
-def analyze_document(doc: IncomingDocument):
+def _run_analysis(
+    *,
+    sender: str,
+    subject: str,
+    text: str,
+    received_at: date,
+    aktenzeichen: str | None,
+    dms_object_id: str | None,
+    extraction_method: str,
+    route_label: str,
+) -> AnalysisResponse:
     start = time.perf_counter()
 
     try:
         from triage import triage_document
         from rag import ask_rag
 
-        triage = triage_document(doc.subject, doc.text, doc.received_at.isoformat())
-        rag_result = ask_rag(f"{doc.subject}. {doc.text}")
+        triage = triage_document(subject, text, received_at.isoformat())
+        rag_result = ask_rag(f"{subject}. {text}")
     except Exception as exc:
-        logger.error("POST /analyze failed | sender=%s | error=%s", doc.sender, exc)
+        logger.error("%s failed | sender=%s | error=%s", route_label, sender, exc)
         raise HTTPException(status_code=503, detail=f"AI service unavailable: {exc}")
 
     duration_ms = int((time.perf_counter() - start) * 1000)
     logger.info(
-        "POST /analyze ok | sender=%s | urgent=%s | norms=%d | duration_ms=%d",
-        doc.sender, triage.urgent, len(rag_result["matched_norms"]), duration_ms,
+        "%s ok | sender=%s | method=%s | urgent=%s | norms=%d | duration_ms=%d",
+        route_label, sender, extraction_method, triage.urgent, len(rag_result["matched_norms"]), duration_ms,
     )
 
     return AnalysisResponse(
-        sender=doc.sender,
-        aktenzeichen=doc.aktenzeichen,
-        dms_object_id=doc.dms_object_id,
+        sender=sender,
+        aktenzeichen=aktenzeichen,
+        dms_object_id=dms_object_id,
+        extraction_method=extraction_method,
         urgent=triage.urgent,
         urgency_reason=triage.urgency_reason.strip(),
         deadlines=triage.deadlines,
         matched_norms=rag_result["matched_norms"],
         answer=rag_result["answer"].strip(),
+    )
+
+
+@app.post("/analyze", response_model=AnalysisResponse, dependencies=[Depends(verify_api_key)])
+def analyze_document(doc: IncomingDocument):
+    return _run_analysis(
+        sender=doc.sender,
+        subject=doc.subject,
+        text=doc.text,
+        received_at=doc.received_at,
+        aktenzeichen=doc.aktenzeichen,
+        dms_object_id=doc.dms_object_id,
+        extraction_method="json",
+        route_label="POST /analyze",
+    )
+
+
+@app.post("/analyze-pdf", response_model=AnalysisResponse, dependencies=[Depends(verify_api_key)])
+async def analyze_pdf_document(
+    file: UploadFile = File(...),
+    sender: str = Form(..., min_length=1),
+    subject: str = Form(..., min_length=1, max_length=200),
+    received_at: date = Form(...),
+    aktenzeichen: str | None = Form(default=None),
+    dms_object_id: str | None = Form(default=None),
+):
+    pdf_bytes = await file.read()
+    try:
+        from pdf_utils import extract_text_from_pdf
+        extracted_text, extraction_method = extract_text_from_pdf(pdf_bytes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error("POST /analyze-pdf extraction failed | sender=%s | error=%s", sender, exc)
+        raise HTTPException(status_code=503, detail=f"PDF extraction unavailable: {exc}")
+
+    return _run_analysis(
+        sender=sender,
+        subject=subject,
+        text=extracted_text,
+        received_at=received_at,
+        aktenzeichen=aktenzeichen,
+        dms_object_id=dms_object_id,
+        extraction_method=extraction_method,
+        route_label="POST /analyze-pdf",
     )
 
 
