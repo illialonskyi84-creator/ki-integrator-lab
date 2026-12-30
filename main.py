@@ -48,6 +48,21 @@ class IngestResponse(BaseModel):
     chunks_indexed: int
 
 
+class JobSubmittedResponse(BaseModel):
+    job_id: str
+    status: str
+    created_at: str
+
+
+class JobStatusResponse(BaseModel):
+    job_id: str
+    status: str
+    created_at: str
+    finished_at: str | None = None
+    result: AnalysisResponse | None = None
+    error: str | None = None
+
+
 def _run_analysis(
     *,
     sender: str,
@@ -159,6 +174,44 @@ async def ingest_knowledge_pdf(
         source_name, topic, result["chunks_indexed"], duration_ms,
     )
     return IngestResponse(**result)
+
+
+@app.post(
+    "/jobs/analyze",
+    status_code=202,
+    response_model=JobSubmittedResponse,
+    dependencies=[Depends(verify_api_key)],
+)
+def submit_analyze_job(doc: IncomingDocument):
+    from jobs import submit_job
+
+    job = submit_job(
+        _run_analysis,
+        sender=doc.sender,
+        subject=doc.subject,
+        text=doc.text,
+        received_at=doc.received_at,
+        aktenzeichen=doc.aktenzeichen,
+        dms_object_id=doc.dms_object_id,
+        extraction_method="json",
+        route_label="JOB /jobs/analyze",
+    )
+    logger.info("POST /jobs/analyze queued | sender=%s | job_id=%s", doc.sender, job["job_id"])
+    return JobSubmittedResponse(**job)
+
+
+@app.get(
+    "/jobs/{job_id}",
+    response_model=JobStatusResponse,
+    dependencies=[Depends(verify_api_key)],
+)
+def read_job_status(job_id: str):
+    from jobs import get_job
+
+    job = get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return JobStatusResponse(**job)
 
 
 def extract_deadlines(text: str) -> list[str]:

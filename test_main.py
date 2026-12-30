@@ -256,3 +256,86 @@ def test_knowledge_ingest_pdf_endpoint(monkeypatch):
         "pages_processed": 2,
         "chunks_indexed": 5,
     }
+
+
+def test_async_job_analyze_flow(monkeypatch):
+    import time
+
+    fake_triage = SimpleNamespace(
+        triage_document=lambda subject, text, received_at: SimpleNamespace(
+            urgent=True,
+            urgency_reason="Dringende Rückfrage im Stapelbetrieb.",
+            deadlines=["innerhalb von 7 Tagen"],
+        )
+    )
+    fake_rag = SimpleNamespace(
+        ask_rag=lambda q: {
+            "matched_norms": ["§ 41 VwVfG"],
+            "answer": "Entwurf gemäß § 41 VwVfG.",
+        }
+    )
+    monkeypatch.setitem(sys.modules, "triage", fake_triage)
+    monkeypatch.setitem(sys.modules, "rag", fake_rag)
+
+    payload = {
+        "sender": "Landratsamt Tübingen",
+        "subject": "Stapeltest",
+        "text": "Bitte Rückmeldung innerhalb von 7 Tagen.",
+        "received_at": "2026-12-30",
+        "dms_object_id": "ENAIO-2026-010001",
+    }
+    submit_resp = client.post("/jobs/analyze", json=payload, headers={"X-API-Key": "dev-secret-key"})
+    assert submit_resp.status_code == 202
+    job_id = submit_resp.json()["job_id"]
+    assert submit_resp.json()["status"] == "queued"
+
+    status_data = None
+    for _ in range(30):
+        poll_resp = client.get(f"/jobs/{job_id}", headers={"X-API-Key": "dev-secret-key"})
+        assert poll_resp.status_code == 200
+        status_data = poll_resp.json()
+        if status_data["status"] in ("done", "failed"):
+            break
+        time.sleep(0.05)
+
+    assert status_data is not None
+    assert status_data["status"] == "done"
+    assert status_data["result"]["urgent"] is True
+    assert status_data["result"]["deadlines"] == ["innerhalb von 7 Tagen"]
+    assert status_data["result"]["dms_object_id"] == "ENAIO-2026-010001"
+
+
+def test_async_job_not_found():
+    response = client.get("/jobs/non-existent-id", headers={"X-API-Key": "dev-secret-key"})
+    assert response.status_code == 404
+
+
+def test_async_job_failure_recorded(monkeypatch):
+    import time
+
+    def broken_triage(*args, **kwargs):
+        raise RuntimeError("Ollama offline")
+
+    monkeypatch.setitem(sys.modules, "triage", SimpleNamespace(triage_document=broken_triage))
+
+    payload = {
+        "sender": "Sozialamt Tübingen",
+        "subject": "Fehlerfall",
+        "text": "Testtext",
+        "received_at": "2026-12-30",
+    }
+    submit_resp = client.post("/jobs/analyze", json=payload, headers={"X-API-Key": "dev-secret-key"})
+    assert submit_resp.status_code == 202
+    job_id = submit_resp.json()["job_id"]
+
+    status_data = None
+    for _ in range(30):
+        poll_resp = client.get(f"/jobs/{job_id}", headers={"X-API-Key": "dev-secret-key"})
+        status_data = poll_resp.json()
+        if status_data["status"] in ("done", "failed"):
+            break
+        time.sleep(0.05)
+
+    assert status_data is not None
+    assert status_data["status"] == "failed"
+    assert "Ollama offline" in status_data["error"]

@@ -25,6 +25,8 @@ Prototyp eines lokal betriebenen REST-Service (FastAPI, Qdrant, Ollama) zur Vorp
 | `GET` | `/health` | Statusprüfung von Qdrant und Ollama (`ok` / `degraded`) | offen (Monitoring) |
 | `POST` | `/analyze` | KI-Triage (Dringlichkeit & Fristen), Normsuche und RAG-Antwort für JSON-Text (inkl. `dms_object_id`) | `X-API-Key` (`401`) |
 | `POST` | `/analyze-pdf` | Direkter PDF-Upload (Textschicht via PyMuPDF + lokaler Vision-OCR-Fallback über `gemma3:12b` für Scans) | `X-API-Key` (`401`) |
+| `POST` | `/jobs/analyze` | Asynchrone Stapelverarbeitung (`202 Accepted` + `job_id`, begrenzte Worker-Queue ohne Timeouts) | `X-API-Key` (`401`) |
+| `GET` | `/jobs/{job_id}` | Status- und Ergebnisabfrage für Hintergrundjobs (`queued` / `running` / `done` / `failed`) | `X-API-Key` (`401`) |
 | `POST` | `/knowledge/ingest-pdf` | PDF-Dienstanweisungen automatisch chunken (inkl. Dateiname & Seitenzahl) und idempotent in Qdrant indexieren | `X-API-Key` (`401`) |
 | `POST` | `/webhook` | Regelbasierte Fristen- und Dringlichkeitsprüfung ohne LLM (Vergleich/Demo) | offen (Demo) |
 
@@ -56,5 +58,5 @@ Standard-API-Key für lokale Tests: `dev-secret-key` (konfigurierbar über die U
 
 ## Ausblick (nächste Ausbaustufen für den Produktivbetrieb)
 
-- **Asynchrone Verarbeitung:** Job-Queue für hohe Posteingangslasten (z. B. morgendliche Stapelverarbeitung).
+- **Persistente Job-Queue:** Ablösung der In-Memory-Queue (`jobs.py`) durch Redis/PostgreSQL für Multi-Instance-Betrieb und Neustart-Resistenz.
 - **Kontinuierliche Evaluierung:** Ausbau von `eval_triage.py` auf 30–50 reale Testfälle zur Qualitätssicherung bei Modell- oder Prompt-Updates.
