@@ -317,6 +317,7 @@ def test_async_job_failure_recorded(monkeypatch):
         raise RuntimeError("Ollama offline")
 
     monkeypatch.setitem(sys.modules, "triage", SimpleNamespace(triage_document=broken_triage))
+    monkeypatch.setitem(sys.modules, "rag", SimpleNamespace(ask_rag=lambda q: {"matched_norms": [], "answer": ""}))
 
     payload = {
         "sender": "Sozialamt Tübingen",

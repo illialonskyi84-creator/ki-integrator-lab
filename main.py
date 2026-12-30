@@ -78,9 +78,9 @@ def _run_analysis(
 
     try:
         from triage import triage_document
-        from rag import ask_rag
-
         triage = triage_document(subject, text, received_at.isoformat())
+
+        from rag import ask_rag
         rag_result = ask_rag(f"{subject}. {text}")
     except Exception as exc:
         logger.error("%s failed | sender=%s | error=%s", route_label, sender, exc)
